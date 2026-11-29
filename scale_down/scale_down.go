@@ -11,6 +11,7 @@ import (
 
 	"github.com/weka/go-cloud-lib/connectors"
 	"github.com/weka/go-cloud-lib/lib/jrpc"
+	"github.com/weka/go-cloud-lib/lib/jsonrpc2"
 	"github.com/weka/go-cloud-lib/lib/math"
 	"github.com/weka/go-cloud-lib/lib/strings"
 	"github.com/weka/go-cloud-lib/lib/types"
@@ -259,6 +260,12 @@ func selectInstanceByIp(ip string, instances []protocol.HgInstance) *protocol.Hg
 	return nil
 }
 
+// Weka's message when cluster_deactivate_hosts refuses because the remaining capacity can't hold the filesystems
+func isInsufficientCapacityError(err error) bool {
+	var rpcErr *jsonrpc2.Error
+	return errors.As(err, &rpcErr) && strings2.Contains(rpcErr.Message, "less than the total budget for filesystems")
+}
+
 func removeContainer(ctx context.Context, jpool *jrpc.Pool, hostId int, p *protocol.ScaleResponse) (err error) {
 	logger := logging.LoggerFromCtx(ctx)
 	err = jpool.Call(weka.JrpcRemoveHost, types.JsonDict{
@@ -381,7 +388,7 @@ func allContainersDownOrInactive(hosts []hostInfo) bool {
 	return true
 }
 
-func deactivate(ctx context.Context, jpool *jrpc.Pool, hostIp string, hostIds []weka.HostId, response *protocol.ScaleResponse) {
+func deactivate(ctx context.Context, jpool *jrpc.Pool, hostIp string, hostIds []weka.HostId, response *protocol.ScaleResponse) error {
 	logger := logging.LoggerFromCtx(ctx)
 	err := jpool.Call(weka.JrpcDeactivateHosts, types.JsonDict{
 		"host_ids":                 hostIds,
@@ -393,10 +400,10 @@ func deactivate(ctx context.Context, jpool *jrpc.Pool, hostIp string, hostIds []
 	} else {
 		jpool.Drop(hostIp)
 	}
-	return
+	return err
 }
 
-func deactivateMachine(ctx context.Context, jpool *jrpc.Pool, machineHosts []hostInfo, response *protocol.ScaleResponse, eventParams *deactivateEventInfo, nfsHostsMap map[weka.HostId]NfsHost) {
+func deactivateMachine(ctx context.Context, jpool *jrpc.Pool, machineHosts []hostInfo, response *protocol.ScaleResponse, eventParams *deactivateEventInfo, nfsHostsMap map[weka.HostId]NfsHost) error {
 	logger := logging.LoggerFromCtx(ctx)
 	var hostIds []weka.HostId
 
@@ -447,8 +454,7 @@ func deactivateMachine(ctx context.Context, jpool *jrpc.Pool, machineHosts []hos
 
 	_ = weka_events.EmitCustomEventUsingJPool(ctx, message, jpool)
 
-	deactivate(ctx, jpool, machineHosts[0].HostIp, hostIds, response)
-
+	return deactivate(ctx, jpool, machineHosts[0].HostIp, hostIds, response)
 }
 
 func isMBC(hostsApiList weka.HostListResponse) bool {
@@ -797,7 +803,11 @@ func ScaleHgDown(ctx context.Context, jpool *jrpc.Pool, instances []protocol.HgI
 	numToDeactivate := getNumToDeactivate(ctx, hostsList, desiredCapacity)
 	for _, hostIp := range machinesIps[:numToDeactivate] {
 		eventParams.reason = ScaleDownEvent
-		deactivateMachine(ctx, jpool, machineToHostMap[hostIp], response, &eventParams, nfsHostsMap)
+		if err := deactivateMachine(ctx, jpool, machineToHostMap[hostIp], response, &eventParams, nfsHostsMap); isInsufficientCapacityError(err) {
+			if instance := selectInstanceByIp(hostIp, instances); instance != nil {
+				response.FailedToDeactivate = append(response.FailedToDeactivate, *instance)
+			}
+		}
 	}
 
 	for _, host := range hostsList {

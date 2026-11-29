@@ -74,10 +74,11 @@ type ScaleResponseHost struct {
 }
 
 type ScaleResponse struct {
-	Hosts           []ScaleResponseHost `json:"hosts"`
-	ToTerminate     []HgInstance        `json:"to_terminate"`
-	TransientErrors []string
-	Version         int `json:"version"`
+	Hosts              []ScaleResponseHost `json:"hosts"`
+	ToTerminate        []HgInstance        `json:"to_terminate"`
+	TransientErrors    []string
+	Version            int          `json:"version"`
+	FailedToDeactivate []HgInstance `json:"failed_to_deactivate"`
 }
 
 func (r *ScaleResponse) AddTransientErrors(errs []error, caller string) {

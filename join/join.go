@@ -95,7 +95,9 @@ func (j *JoinScriptGenerator) GetJoinScript(ctx context.Context) string {
 	random=$$
 	echo $random
 	for backend_ip in ${IPS[@]}; do
-		if VERSION=$(curl -s -XPOST --insecure --data '{"jsonrpc":"2.0", "method":"client_query_backend", "id":"'$random'"}' https://$backend_ip:14000/api/v1 | sed  's/.*"software_release":"\([^"]*\)".*$/\1/g'); then
+		backend_host=$backend_ip
+		[[ $backend_ip == *:* ]] && backend_host="[$backend_ip]"
+		if VERSION=$(curl -s -XPOST --insecure --data '{"jsonrpc":"2.0", "method":"client_query_backend", "id":"'$random'"}' https://$backend_host:14000/api/v1 | sed  's/.*"software_release":"\([^"]*\)".*$/\1/g'); then
 			if [[ "$VERSION" != "" ]]; then
 				break
 			fi
@@ -105,14 +107,14 @@ func (j *JoinScriptGenerator) GetJoinScript(ctx context.Context) string {
 	getAllInterfaces
 
 	while true ; do
-		if [[ $(ip -4 addr show ${all_interfaces[0]} | grep inet | awk '{print $2}' | cut -d/ -f1) ]]; then
+		if [[ $(ip addr show ${all_interfaces[0]} scope global | grep inet | awk '{print $2}' | cut -d/ -f1) ]]; then
 			break
 		fi
 		sleep 1
 	done
 
 	report "{\"hostname\": \"$HOSTNAME\", \"type\": \"progress\", \"message\": \"Installing weka\"}"
-	curl --insecure https://$backend_ip:14000/dist/v1/install -o install.sh
+	curl --insecure https://$backend_host:14000/dist/v1/install -o install.sh
 	chmod +x install.sh
 	if ! PROXY="$PROXY_URL" WEKA_CGROUPS_MODE="$WEKA_CGROUPS_MODE" ./install.sh; then
 		report "{\"hostname\": \"$HOSTNAME\", \"type\": \"error\", \"message\": \"Failed to install WEKA software\"}"
@@ -120,7 +122,7 @@ func (j *JoinScriptGenerator) GetJoinScript(ctx context.Context) string {
 	fi
 	report "{\"hostname\": \"$HOSTNAME\", \"type\": \"progress\", \"message\": \"WEKA software installation completed\"}"
 
-	weka version get --from $backend_ip:14000 $VERSION --set-current
+	weka version get --from $backend_host:14000 $VERSION --set-current
 	weka version prepare $VERSION
 	weka local stop && weka local rm --all -f
 
@@ -129,7 +131,7 @@ func (j *JoinScriptGenerator) GetJoinScript(ctx context.Context) string {
 	get_core_ids $DRIVES drive_core_ids
 	get_core_ids $COMPUTE compute_core_ids
 
-	mgmt_ip=$(hostname -I | awk '{print $1}')
+	mgmt_ip=$(hostname -I | tr ' ' '\n' | grep -vm1 '^169\.254\.')
 	container_common_args=(--join-ips "$host_ips" --failure-domain "$HASHED_IP" --management-ips "$mgmt_ip")
 
 	set_container_net 1 $((1+$DRIVES))
@@ -213,7 +215,7 @@ func (j *JoinScriptGenerator) GetExistingContainersJoinScript(ctx context.Contex
 		clusterized=$(status | jq .clusterized)
 	done
 
-	mgmt_ip=$(hostname -I | awk '{print $1}')
+	mgmt_ip=$(hostname -I | tr ' ' '\n' | grep -vm1 '^169\.254\.')
 
 	sudo weka local resources management-ips $mgmt_ip -C drives0
 	weka local resources join-ips --container drives0 $host_ips

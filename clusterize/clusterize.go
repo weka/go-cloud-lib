@@ -122,8 +122,10 @@ func (c *ClusterizeScriptGenerator) GetClusterizeScript() string {
 	HOST_IPS=()
 	HOST_NAMES=()
 	for i in "${!IPS[@]}"; do
+		host=${IPS[i]}
+		[[ $host == *:* ]] && host="[$host]"
 		for j in "${!PORTS[@]}"; do
-			HOST_IPS+=($(echo "${IPS[i]}:${PORTS[j]}"))
+			HOST_IPS+=("$host:${PORTS[j]}")
 			HOST_NAMES+=($(echo "${VMS[i]}-${CONTAINER_NAMES[j]}"))
 		done
 	done

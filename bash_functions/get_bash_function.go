@@ -130,7 +130,8 @@ func SetCurrentManagementIp() string {
 }
 
 func GetHashedPrivateIpBashCmd() string {
-	return "printf $(hostname -I) | sha256sum | tr -d '-' | cut -c1-16"
+	// every ipv6-only gcp vm has the same 169.254 link-local address; hashing it would put all backends in one failure domain
+	return `hostname -I | tr ' ' '\n' | grep -vm1 '^169\.254\.' | tr -d '\n' | sha256sum | tr -d '-' | cut -c1-16`
 }
 
 func GetWekaPartitionScript() string {

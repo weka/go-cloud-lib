@@ -97,8 +97,8 @@ func GetNetStrForDpdk(isBM bool, gateways string) string {
 
 		for ((idx=first; idx<last; idx++)); do
 			interface=${all_interfaces[$idx]}
-			subnet_inet=$(ip -4 addr show $interface | grep inet | awk '{print $2}' | cut -d/ -f1)
-			if [ -z $subnet_inet ] || [ ${#gateways[@]} -eq 0 ];then
+			subnet_inet=$(ip -4 addr show $interface scope global | grep inet | awk '{print $2}' | cut -d/ -f1)
+			if [ ${#gateways[@]} -eq 0 ];then
 				net="$net --net $interface" #aws
 				continue
 			fi
@@ -106,7 +106,11 @@ func GetNetStrForDpdk(isBM bool, gateways string) string {
 			if [ -z $enp ];then
 				enp=$(ethtool -i $interface | grep bus-info | awk '{print $2}') #pci for gcp
 			fi
-			bits=$(ip -o -f inet addr show $interface | awk '{print $4}')
+			if [ -z $subnet_inet ];then
+				net="$net --net $enp" # no IPv4: WEKA discovers the NIC's (IPv6) address from the cloud
+				continue
+			fi
+			bits=$(ip -o -f inet addr show $interface scope global | awk '{print $4}')
 			IFS='/' read -ra netmask <<< "$bits"
 
 			gateway=${gateways[$idx]}
@@ -126,7 +130,8 @@ func SetCurrentManagementIp() string {
 }
 
 func GetHashedPrivateIpBashCmd() string {
-	return "printf $(hostname -I) | sha256sum | tr -d '-' | cut -c1-16"
+	// every ipv6-only gcp vm has the same 169.254 link-local address; hashing it would put all backends in one failure domain
+	return `hostname -I | tr ' ' '\n' | grep -vm1 '^169\.254\.' | tr -d '\n' | sha256sum | tr -d '-' | cut -c1-16`
 }
 
 func GetWekaPartitionScript() string {

@@ -32,6 +32,7 @@ type ClusterState struct {
 	Debug                map[string][]string `json:"debug"`
 	Instances            []Vm                `json:"instances"`
 	Clusterized          bool                `json:"clusterized"`
+	ClusterGuid          string              `json:"cluster_guid,omitempty"`
 	ClusterizationTarget int                 `json:"clusterization_target"`
 	Updates              map[string]Update   `json:"updates,omitempty"`
 	NfsInstancesMigrated bool                `json:"nfs_instances_migrated"` // for NFS VMs that were created as separate instances, outside of the instances group
